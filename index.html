@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>7 Rooms of You</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; touch-action: none; }
+        body { background-color: #000; overflow: hidden; font-family: 'Courier New', Courier, monospace; }
+        #game-wrapper { position: relative; width: 100vw; height: 100vh; display: flex; justify-content: center; align-items: center; }
+        canvas { filter: grayscale(100%); transition: filter 4s ease-in-out; }
+        canvas.colored { filter: grayscale(0%); }
+        #dialogue-box {
+            position: absolute; bottom: 30px; left: 5%; right: 5%; height: 150px;
+            background: rgba(0, 0, 0, 0.95); border: 3px solid #fff; border-radius: 12px;
+            color: white; padding: 20px; display: none; font-size: 18px; line-height: 1.6; z-index: 100; cursor: pointer;
+        }
+        #intro-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: black; z-index: 200; display: flex; justify-content: center;
+            align-items: center; color: white; text-align: center; padding: 40px; cursor: pointer;
+        }
+        #intro-text { font-size: 22px; max-width: 600px; line-height: 1.8; white-space: pre-line; }
+        .blinking-arrow { position: absolute; bottom: 20px; right: 30px; font-size: 20px; animation: blink 1s infinite; }
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+    </style>
+</head>
+<body>
+
+    <div id="game-wrapper">
+        <div id="intro-overlay">
+            <div id="intro-text">Tap to Begin</div>
+            <span class="blinking-arrow">▼</span>
+        </div>
+        <div id="dialogue-box">
+            <span id="dialogue-content"></span>
+            <span class="blinking-arrow">▼</span>
+        </div>
+    </div>
+
+    <script>
+        let unlockedCount = 1;
+        let isDialogueActive = false; 
+
+        // --- DIALOGUE ENGINE ---
+        const dialogueBox = document.getElementById('dialogue-box');
+        const dialogueContent = document.getElementById('dialogue-content');
+        let dialogueInterval;
+
+        function showDialogue(text, callback) {
+            isDialogueActive = true; 
+            dialogueBox.style.display = 'block';
+            clearInterval(dialogueInterval);
+            dialogueContent.innerHTML = "";
+            let i = 0;
+            dialogueInterval = setInterval(() => {
+                dialogueContent.innerHTML += text.charAt(i);
+                i++;
+                if (i >= text.length) {
+                    clearInterval(dialogueInterval);
+                    dialogueBox.onclick = () => {
+                        dialogueBox.onclick = null;
+                        dialogueBox.style.display = 'none';
+                        if (callback) callback();
+                        else isDialogueActive = false;
+                    };
+                }
+            }, 40);
+        }
+
+        function showSequence(lines, callback) {
+            let index = 0;
+            const next = () => {
+                if (index < lines.length) {
+                    showDialogue(lines[index], () => { index++; next(); });
+                } else {
+                    isDialogueActive = false;
+                    if (callback) callback();
+                }
+            };
+            next();
+        }
+
+        // --- INTRO LOGIC ---
+        const introOverlay = document.getElementById('intro-overlay');
+        const introText = document.getElementById('intro-text');
+        let introState = 0;
+        let introInterval;
+
+        function typeWriterIntro(text) {
+            clearInterval(introInterval);
+            introText.innerHTML = "";
+            let i = 0;
+            introInterval = setInterval(() => {
+                introText.innerHTML += text.charAt(i);
+                i++;
+                if (i >= text.length) clearInterval(introInterval);
+            }, 50);
+        }
+
+        introOverlay.addEventListener('click', () => {
+            if (introState === 0) {
+                typeWriterIntro("Some people arrive quietly…\n\nthen suddenly become a home.");
+                introState++;
+            } else if (introState === 1) {
+                typeWriterIntro("This is the story of how you became mine.");
+                introState++;
+            } else {
+                introOverlay.style.display = 'none';
+                if (!game.scene.isActive('HubScene')) game.scene.start('HubScene');
+            }
+        });
+
+        // --- HELPER: PLAYER ANIMATION ---
+        function updatePlayerAnim(player) {
+            if (player.body.speed > 0) {
+                const angle = player.body.angle; // Radians
+                if (angle >= -0.78 && angle <= 0.78) player.play('walk-right', true);
+                else if (angle > 0.78 && angle < 2.35) player.play('walk-down', true);
+                else if (angle >= 2.35 || angle <= -2.35) player.play('walk-left', true);
+                else player.play('walk-up', true);
+            } else {
+                player.anims.stop();
+            }
+        }
+
+        // --- HUB SCENE ---
+        class HubScene extends Phaser.Scene {
+            constructor() { super('HubScene'); }
+            preload() {
+                // Ensure these filenames match the images you provided
+                this.load.spritesheet('player', 'character.png', { frameWidth: 64, frameHeight: 64 });
+            }
+            create() {
+                const { width, height } = this.scale;
+                this.add.rectangle(width/2, height/2, width, height, 0xffffff);
+
+                // Create Animations (Once)
+                if (!this.anims.exists('walk-down')) {
+                    this.anims.create({ key: 'walk-down', frames: this.anims.generateFrameNumbers('player', { start: 0, end: 3 }), frameRate: 8, repeat: -1 });
+                    this.anims.create({ key: 'walk-left', frames: this.anims.generateFrameNumbers('player', { start: 4, end: 7 }), frameRate: 8, repeat: -1 });
+                    this.anims.create({ key: 'walk-right', frames: this.anims.generateFrameNumbers('player', { start: 8, end: 11 }), frameRate: 8, repeat: -1 });
+                    this.anims.create({ key: 'walk-up', frames: this.anims.generateFrameNumbers('player', { start: 12, end: 15 }), frameRate: 8, repeat: -1 });
+                }
+
+                this.player = this.physics.add.sprite(width/2, height*0.7, 'player').setScale(1.5);
+                this.doors = this.physics.add.staticGroup();
+
+                for (let i = 1; i <= 7; i++) {
+                    const x = (width / 8) * i;
+                    const y = height * 0.3;
+                    const isUnlocked = i <= unlockedCount;
+                    const color = isUnlocked ? 0x000000 : 0xcccccc;
+                    const door = this.add.rectangle(x, y, 60, 100, color).setInteractive();
+                    door.setData('id', i);
+                    this.add.text(x - 20, y - 70, `Door ${i}`, { fontSize: '12px', color: '#000' });
+                    if (isUnlocked) {
+                        this.doors.add(door);
+                        if (i === unlockedCount) this.tweens.add({ targets: door, alpha: 0.5, duration: 800, yoyo: true, repeat: -1 });
+                    }
+                }
+
+                this.physics.add.overlap(this.player, this.doors, (p, door) => {
+                    if (door.getData('id') === 1) this.scene.start('Memory01');
+                });
+
+                this.input.on('pointerdown', (pointer) => {
+                    if (!isDialogueActive) this.physics.moveToObject(this.player, pointer, 250);
+                });
+
+                showDialogue("The White Room. Our memories are waiting behind these doors.");
+            }
+            update() {
+                updatePlayerAnim(this.player);
+                const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.input.activePointer.x, this.input.activePointer.y);
+                if (dist < 10) this.player.body.reset(this.player.x, this.player.y);
+            }
+        }
+
+        // --- MEMORY 01 ---
+        class Memory01 extends Phaser.Scene {
+            constructor() { super('Memory01'); }
+            preload() {
+                this.load.image('tree', 'tree.png');
+                this.load.image('item', 'item.png');
+                this.load.spritesheet('player', 'character.png', { frameWidth: 64, frameHeight: 64 });
+            }
+            create() {
+                const { width, height } = this.scale;
+                document.querySelector('canvas').classList.remove('colored');
+                this.cameras.main.setBackgroundColor('#000');
+                this.physics.world.setBounds(0, 0, width, height * 2);
+                this.bg = this.add.rectangle(width/2, height, width, height*2, 0x111111);
+
+                this.player = this.physics.add.sprite(width/2, height + 200, 'player').setScale(1.5);
+                this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+                this.spotlight = this.add.circle(width/2, height/2, 120, 0xffffff, 0.15).setVisible(false);
+
+                isDialogueActive = true; 
+                this.player.play('walk-up');
+                this.tweens.add({
+                    targets: this.player, y: height/2, duration: 3000,
+                    onComplete: () => {
+                        this.player.anims.stop();
+                        this.spotlight.setVisible(true);
+                        this.startIntroDialogue();
+                    }
+                });
+            }
+
+            startIntroDialogue() {
+                const lines = [
+                    "From the very first moment we spoke, I felt like there was something special about you.",
+                    "There was something in me that just… felt warm.",
+                    "and I don’t believe in love in first sight, this isn’t what I’m implying here",
+                    "but rather it’s your energy, your elegance and grace. I liked it from the very first conversation we had.",
+                    "Can you take a guess at some of the first impressions I got from our first few conversations?"
+                ];
+                showSequence(lines, () => this.transformToAmberWorld());
+            }
+
+            transformToAmberWorld() {
+                const { width, height } = this.scale;
+                this.cameras.main.flash(1000);
+                document.querySelector('canvas').classList.add('colored');
+                this.cameras.main.setBackgroundColor('#FFBF00');
+                this.bg.setFillStyle(0xFFBF00);
+                this.spotlight.destroy();
+
+                this.physics.world.setBounds(0, 0, 1200, 1200);
+                this.cameras.main.setBounds(0, 0, 1200, 1200);
+
+                // Add Tree Sprite
+                this.add.image(600, 600, 'tree').setScale(0.8);
+
+                this.items = this.physics.add.group();
+                const pos = [{x:400,y:400},{x:800,y:450},{x:600,y:850},{x:350,y:750},{x:850,y:800}];
+                
+                pos.forEach((p, i) => {
+                    let item = this.physics.add.sprite(p.x, p.y, 'item').setInteractive().setScale(0.5);
+                    item.setData('id', i + 1);
+                    this.items.add(item);
+                    this.tweens.add({ targets: item, y: p.y - 15, duration: 1500, yoyo: true, repeat: -1 });
+                });
+
+                this.physics.add.overlap(this.player, this.items, (p, item) => this.handleItem(item));
+                isDialogueActive = false; 
+            }
+
+            handleItem(item) {
+                const id = item.getData('id');
+                this.player.body.reset(this.player.x, this.player.y);
+                item.destroy();
+
+                let lines = [];
+                if (id === 1) lines = ["Would it be a surprise to anyone that the first thing I noticed about you was your voice?", "Your voice caught my attention the very first moment you spoke.", "It’s so unique. It’s what women who fake their voices want to sound like. It’s soft. It’s feminine.", "It’s beautiful.", "My first thought was that you sounded angelic. absolutely angelic."];
+                else if (id === 2) lines = ["WHO THE FUCK HAS CIGARETTES FOR SUHOOR??", "YOU DUMB FUCK", "(that’s it for this one, don’t ever do that again)"];
+                else if (id === 3) lines = ["When we talked about music, it’s no secret I’m very into music.", "Slowly but surely I realized how similar our music tastes are. The fact that you listened to stuff I thought I was the only that listens to them was very interesting to me.", "Paired with the fact I had already liked your voice, and as I got to know you I liked your personality, music taste was just the cherry on top."];
+                else if (id === 4) lines = ["One thing that you might think was simple, was whenever I wouldn’t hop on for a few days", "the moment I hop on, after your little kefak Wakeel, you’d hit me with", "إشتقنالك.", "Simple. I know.", "But when it came from you it just made me melt.", "Another one with the same effect? Whenever you used to say that you want me to come to Alexandria.", "It felt so lovely. It was subtle, it wasn’t I’d usually really care about, or anyone in this case.", "But when it came from you specifically, it just did something to me.", "Ready for the last one?"];
+                else if (id === 5) lines = ["When", "I", "saw", "you.", "You looked gorgeous. I was heavily impressed by your beauty.", "Your beautiful almond eyes.", "Your silky angelic hair.", "Your soft smooth skin.", "Your mouth-watering lips.", "Your heavenly body.", "Every detail that you could ever think of about yourself I loved it."];
+
+                showSequence(lines, () => {
+                    if (this.items.countActive() === 0) {
+                        this.cameras.main.fadeOut(1000, 255, 255, 255);
+                        this.time.delayedCall(1000, () => {
+                            unlockedCount = 2;
+                            this.scene.start('HubScene');
+                        });
+                    }
+                });
+            }
+
+            update() {
+                if (isDialogueActive) return;
+                const pointer = this.input.activePointer;
+                if (pointer.isDown) {
+                    const worldPoint = pointer.positionToCamera(this.cameras.main);
+                    this.physics.moveToObject(this.player, worldPoint, 250);
+                }
+                updatePlayerAnim(this.player);
+                const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.input.activePointer.worldX, this.input.activePointer.worldY);
+                if (dist < 10) this.player.body.reset(this.player.x, this.player.y);
+            }
+        }
+
+        const config = {
+            type: Phaser.AUTO,
+            width: window.innerWidth, height: window.innerHeight,
+            parent: 'game-wrapper',
+            physics: { default: 'arcade' },
+            scene: [HubScene, Memory01]
+        };
+        const game = new Phaser.Game(config);
+        window.addEventListener('resize', () => game.scale.resize(window.innerWidth, window.innerHeight));
+    </script>
+</body>
+</html>
